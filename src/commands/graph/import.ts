@@ -103,6 +103,23 @@ export function attachSnippets(
   return { attached, overBudget };
 }
 
+/** Drop null-valued keys in place; older servers reject e.g. graphify's `source_location: null`. */
+export function stripNulls(items: unknown[]): void {
+  for (const it of items) {
+    if (!it || typeof it !== "object") continue;
+    for (const [k, v] of Object.entries(it)) if (v === null) delete (it as Record<string, unknown>)[k];
+  }
+}
+
+/** Append the ids of the first few nodes named in a 400's `graph.nodes[i]…` details. */
+export function explainRejectedNodes(err: unknown, nodes: { id?: unknown }[]): Error {
+  const e = err instanceof Error ? err : new Error(String(err));
+  const idx = [...new Set([...e.message.matchAll(/nodes\[(\d+)\]/g)].map((m) => Number(m[1])))].slice(0, 5);
+  const ids = idx.map((i) => nodes[i]?.id).filter((id) => id !== undefined);
+  if (!ids.length) return e;
+  return new Error(`${e.message}\nRejected nodes: ${ids.map((id) => JSON.stringify(id)).join(", ")}`);
+}
+
 function deriveName(input: ImportInput): string {
   if (input.name) return input.name;
   if (input.root) return basename(resolve(input.root));
@@ -158,6 +175,8 @@ export const importGraphAction: ActionDescriptor<ImportInput, ImportResult> = {
       throw new Error("Not a graphify graph.json (expected nodes[] and links[])");
     }
     const version = g.graph?.graphify_version;
+    stripNulls(g.nodes);
+    stripNulls(g.links);
 
     if (input.root && input.snippets !== false) {
       // Keep the whole request under the server limit even when graph.json itself is large.
@@ -172,15 +191,19 @@ export const importGraphAction: ActionDescriptor<ImportInput, ImportResult> = {
 
     input._baseUrl = config.baseUrl;
     const client = createClient(config.baseUrl, config.apiKey);
-    return client.importGraphBuild({
-      workspaceId,
-      name: deriveName(input),
-      ...(input.root ? { rootPath: input.root } : {}),
-      ...(input.commit ? { commitSha: input.commit } : {}),
-      ...(typeof version === "string" ? { toolVersion: version } : {}),
-      ...(input.replace ? { replace: true } : {}),
-      graph,
-    });
+    return client
+      .importGraphBuild({
+        workspaceId,
+        name: deriveName(input),
+        ...(input.root ? { rootPath: input.root } : {}),
+        ...(input.commit ? { commitSha: input.commit } : {}),
+        ...(typeof version === "string" ? { toolVersion: version } : {}),
+        ...(input.replace ? { replace: true } : {}),
+        graph,
+      })
+      .catch((err: unknown) => {
+        throw explainRejectedNodes(err, g.nodes as { id?: unknown }[]);
+      });
   },
 
   renderHuman: (out, input) => {
