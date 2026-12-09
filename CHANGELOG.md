@@ -3,6 +3,16 @@
 All notable changes to the CLI are documented here. The CLI follows semver
 independent of the app — see `feedback_release_versioning` in agent memory.
 
+## 5.0.1 — 2026-12-09
+
+### Fix
+
+`mnotes graph import` and `mnotes code refresh` no longer fail with HTTP 400
+when graphify emits `null` fields, such as `source_location: null` on `.sql`
+file nodes. The CLI drops null-valued keys from nodes and links before upload,
+so it works against older servers too. When the server still rejects a build,
+the error ends with `Rejected nodes:` and the ids of up to five offending nodes.
+
 ## 5.0.0 — 2026-11-13
 
 ### Add

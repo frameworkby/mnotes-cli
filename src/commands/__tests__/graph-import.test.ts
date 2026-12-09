@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename } from "node:path";
-import { importGraphAction, attachSnippets } from "../graph/import";
+import { importGraphAction, attachSnippets, stripNulls, explainRejectedNodes } from "../graph/import";
 import { listBuildsAction } from "../graph/builds";
 import { deleteBuildAction } from "../graph/delete-build";
 import { resolveConfig } from "../../config";
@@ -279,5 +279,22 @@ describe("graph delete-build", () => {
     expect(mockDelete).toHaveBeenCalledWith("b1", "ws-1");
     deleteBuildAction.renderHuman!({ success: true, id: "b1" });
     expect(logs).toEqual(["Deleted build b1"]);
+  });
+});
+
+describe("stripNulls / explainRejectedNodes", () => {
+  it("drops null-valued keys from graphify nodes and links", () => {
+    const nodes: Record<string, unknown>[] = [{ id: "a", label: "001_init.sql", source_location: null, file_type: "code" }];
+    const links: Record<string, unknown>[] = [{ source: "a", target: "b", weight: null }];
+    stripNulls(nodes);
+    stripNulls(links);
+    expect(nodes[0]).toEqual({ id: "a", label: "001_init.sql", file_type: "code" });
+    expect(links[0]).toEqual({ source: "a", target: "b" });
+  });
+
+  it("names the node ids a 400 points at", () => {
+    const err = new Error('HTTP 400: {"details":{"graph.nodes[1].label":["x"],"graph.nodes[1].id":["y"]}}');
+    expect(explainRejectedNodes(err, [{ id: "a" }, { id: "b" }]).message).toMatch(/Rejected nodes: "b"$/);
+    expect(explainRejectedNodes(new Error("HTTP 500"), [{ id: "a" }]).message).toBe("HTTP 500");
   });
 });
